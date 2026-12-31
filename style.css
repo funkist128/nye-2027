@@ -58,6 +58,11 @@ h2{font-size:21px;line-height:1.3;font-weight:700;margin-bottom:10px}
 .stage .where{font-size:14px;color:var(--muted);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tag{font-style:normal;font-size:13px;line-height:1;padding:5px 8px;border-radius:4px;background:#153a46;color:#cfe3e2;white-space:nowrap;flex:none}
 .tag.est{background:#4a3a14;color:#ffdf9b}
+.tag.ok{background:#0f4a33;color:#a9f0cb}
+.tag[hidden]{display:none}
+.live-at{font-size:14px;color:var(--muted);margin:-4px 0 12px}
+.maybe{font-size:14px;color:var(--muted);flex:none}
+.maybe[hidden]{display:none}
 .tag.rum{background:#5a2420;color:#ffc9bf}
 .act{display:flex;align-items:center;gap:12px;margin:8px 0 10px;min-height:38px}
 .act strong{font-size:27px;line-height:1.25;font-weight:800;overflow-wrap:anywhere}
@@ -88,7 +93,7 @@ h2{font-size:21px;line-height:1.3;font-weight:700;margin-bottom:10px}
 .more{padding-top:14px}
 .more ol{list-style:none;padding:0}
 .more li{display:flex;gap:14px;padding:6px 0;font-size:16px}
-.more li time{flex:none;width:76px;color:var(--muted);font-variant-numeric:tabular-nums}
+.more li time{white-space:nowrap;flex:none;width:76px;color:var(--muted);font-variant-numeric:tabular-nums}
 .more li.on{color:var(--gold);font-weight:700}.more li.on time{color:var(--gold)}
 .more li.past{color:#83a1a6}
 .more p{font-size:14px;color:var(--muted);margin-top:10px}

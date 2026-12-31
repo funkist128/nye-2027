@@ -13,13 +13,16 @@
   const hhmm = min => { const m = ((Math.floor(min) % 1440) + 1440) % 1440; return String(m / 60 | 0).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
 
   /* ---- 資料整理 ---- */
-  const TAGS = { time: ['官方時間', ''], order: ['時間推估', 'est'], rumor: ['順序未證實', 'rum'] };
-  const venues = window.VENUES.map(v => {
-    const acts = v.acts.map(([t, name, kind]) => ({ about: t[0] === '~', at: minutes(t.replace('~', '')), name, fire: kind === 'f' }));
+  const kindOf = a => a.seen ? 'seen' : a.guess ? 'guess' : a.about ? 'about' : 'fixed';
+  const TAGS = { fixed: ['官方時間', ''], about: ['時間推估', 'est'], guess: ['順序未證實', 'rum'], seen: ['現場確認', 'ok'] };
+  let venues = [], live = null;
+  const load = () => window.VENUES.map(base => {
+    const v = { ...base, ...live?.venues?.[base.id] };
+    const acts = v.acts.map(([t, name, kind]) => ({ about: /^[~?]/.test(t), guess: t[0] === '?', seen: kind === 's', at: minutes(t.replace(/^[~?]/, '')), name, fire: kind === 'f' }));
     acts.forEach((a, i) => a.end = acts[i + 1] ? acts[i + 1].at : minutes(v.end));
     return { ...v, acts, from: acts[0].at, to: minutes(v.end) };
   });
-  const when = a => (a.about ? '約 ' : '') + hhmm(a.at);
+  const when = a => (a.guess ? '可能 ' : a.about ? '約 ' : '') + hhmm(a.at);
 
   /* ---- 時間：?t=23:59:50 可模擬任一時刻 ---- */
   let shift = 0;
@@ -43,9 +46,8 @@
   calm.addEventListener('change', () => { if (!localStorage.getItem('motion')) setMotion(!calm.matches); });
 
   /* ---- 現在台上 ---- */
-  for (const v of venues) {
-    const [label, cls] = TAGS[v.trust];
-    const more = el('div', { className: 'more', id: 'more-' + v.id, hidden: true });
+  function buildStage(v, open) {
+    const more = el('div', { className: 'more', id: 'more-' + v.id, hidden: !open });
     v.items = v.acts.map(a => el('li', {}, el('time', {}, when(a)), a.name));
     more.append(
       el('ol', {}, ...v.items),
@@ -53,18 +55,18 @@
       el('p', { className: 'links' }, ...v.links.map(([n, u]) => el('a', { href: u, target: '_blank', rel: 'noopener' }, n))),
       el('p', {}, v.note + ' ', el('a', { href: v.source[1], target: '_blank', rel: 'noopener' }, '來源：' + v.source[0]))
     );
-    const toggle = el('button', { type: 'button', 'aria-expanded': 'false', 'aria-controls': more.id }, '節目表');
+    const toggle = el('button', { type: 'button', 'aria-expanded': String(open), 'aria-controls': more.id }, '節目表');
     toggle.setAttribute('aria-label', v.name + '節目表');
     toggle.onclick = () => { more.hidden = !more.hidden; toggle.setAttribute('aria-expanded', String(!more.hidden)); };
-    v.nameEl = el('strong'); v.nextEl = el('p', { className: 'next' }); v.bar = el('i');
+    v.more = more; v.tagEl = el('i'); v.maybe = el('small', { className: 'maybe' }, '可能是'); v.nameEl = el('strong'); v.nextEl = el('p', { className: 'next' }); v.bar = el('i');
     const watch = el('a', { href: v.links[0][1], target: '_blank', rel: 'noopener' }, '看直播');
     watch.setAttribute('aria-label', '看' + v.name + '直播');
     v.box = el('article', { className: 'stage', id: v.id },
-      el('header', {}, el('h3', {}, v.name), el('span', { className: 'where' }, v.place), el('i', { className: 'tag ' + cls }, label)),
-      el('div', { className: 'act' }, el('span', { className: 'eq', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')), v.nameEl),
+      el('header', {}, el('h3', {}, v.name), el('span', { className: 'where' }, v.place), v.tagEl),
+      el('div', { className: 'act' }, el('span', { className: 'eq', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')), v.maybe, v.nameEl),
       el('div', { className: 'prog' }, v.bar), v.nextEl,
       el('div', { className: 'go' }, watch, toggle), more);
-    $('board').append(v.box);
+    return v.box;
   }
 
   const until = m => m >= 1440 ? Math.floor(m / 1440) + ' 天後' : m >= 60 ? Math.floor(m / 60) + ' 小時' + (Math.floor(m % 60) ? ' ' + Math.floor(m % 60) + ' 分' : '') + '後' : Math.max(1, Math.ceil(m)) + ' 分鐘後';
@@ -78,6 +80,9 @@
       v.box.classList.toggle('off', !cur);
       v.box.classList.toggle('over', i === -2);
       v.box.classList.toggle('fire', !!cur?.fire);
+      const [label, cls] = TAGS[kindOf(cur || v.acts[0])];
+      v.tagEl.textContent = label; v.tagEl.className = 'tag ' + cls; v.tagEl.hidden = i === -2;
+      v.maybe.hidden = !cur?.guess;
       v.nameEl.textContent = cur ? cur.name : i === -2 ? (t >= 0 ? '已結束，新年快樂' : '已結束') : '尚未開始';
       v.nextEl.replaceChildren();
       if (i === -1) v.nextEl.append((t < -1440 ? '12/31 ' : '') + hhmm(v.from) + ' 開場 ', el('b', {}, v.acts[0].name));
@@ -112,7 +117,7 @@
 
   /* ---- 整晚節目 ---- */
   const PX = 4, COL = 82, line = el('div', { className: 'epg-now' });
-  {
+  function buildEpg() {
     const inner = el('div', { className: 'epg-in' }), hours = el('div', { className: 'epg-hours' });
     inner.style.width = COL + (DAY_END - DAY_START) * PX + 'px';
     for (let m = -360; m < DAY_END; m += 30) { const s = el('span', {}, hhmm(m)); s.style.left = (m - DAY_START) * PX + 'px'; hours.append(s); }
@@ -132,7 +137,7 @@
       });
       row.append(...v.blocks); inner.append(row);
     }
-    hours.style.marginLeft = '0'; inner.append(line); $('epg').append(inner);
+    hours.style.marginLeft = '0'; inner.append(line); $('epg').replaceChildren(inner);
   }
   function drawLine(t) {
     line.hidden = t < DAY_START || t > DAY_END;
@@ -142,16 +147,16 @@
 
   /* ---- 找歌手 ---- */
   const norm = s => s.normalize('NFKC').toLowerCase().replace(/[\s·]/g, '');
-  const all = venues.flatMap(v => v.acts.filter(a => !a.fire).map(a => ({ v, a, key: norm(a.name) })));
+  let all = [];
+  const index = () => venues.flatMap(v => v.acts.filter(a => !a.fire).map(a => ({ v, a, key: norm(a.name) })));
   const DOUBLE = ['八三夭', '5566', '理想混蛋', '孫淑媚', 'TRASH', '蕭煌奇', '鼓鼓', '蕭秉治', 'U:NUS', 'Ozone', '彭佳慧', '陳華', 'ARKis', '冰球樂團', '公館青少年', 'Saturnday', '香蕉哥哥', 'BK'];
-  window.__multi = DOUBLE.map(d => [d, all.filter(x => x.key.includes(norm(d))).length]);
   function find(q) {
     const k = norm(q);
     for (const c of $('chips').children) c.setAttribute('aria-pressed', String(!!k && norm(c.textContent) === k));
     if (!k) return $('found').replaceChildren();
     const hits = all.filter(x => x.key.includes(k)).sort((a, b) => a.a.at - b.a.at);
     $('found').replaceChildren(...(hits.length ? hits.map(({ v, a }) =>
-      el('li', {}, el('time', {}, when(a)), el('div', {}, a.name, el('small', {}, v.name + (v.trust === 'rumor' ? '，順序未證實' : ''))),
+      el('li', {}, el('time', {}, when(a)), el('div', {}, a.name, el('small', {}, v.name + (a.guess ? '，順序未證實' : ''))),
         el('a', { href: v.links[0][1], target: '_blank', rel: 'noopener' }, '看直播'))) : [el('li', {}, '這 12 場節目表裡沒有「' + q + '」')]));
   }
   $('chips').append(...DOUBLE.map(d => { const b = el('button', { type: 'button', 'aria-pressed': 'false' }, d); b.onclick = () => { const off = b.getAttribute('aria-pressed') === 'true'; $('q').value = off ? '' : d; find($('q').value); }; return b; }));
@@ -186,10 +191,34 @@
     try { if (navigator.share) return await navigator.share(data); await navigator.clipboard.writeText(data.url); $('share').textContent = '已複製連結'; }
     catch (e) { if (e.name !== 'AbortError') $('share').textContent = data.url; }
   };
-  $('checked').textContent = window.CHECKED_AT;
+
+  /* ---- 現場更正：live.json 有新版就重畫，開著的頁面不用重新整理 ---- */
+  function build() {
+    const open = new Set(venues.filter(v => !v.more.hidden).map(v => v.id));
+    venues = load();
+    $('board').replaceChildren(...venues.map(v => buildStage(v, open.has(v.id))));
+    buildEpg(); all = index(); soonKey = '';
+    if ($('q').value.trim()) find($('q').value.trim());
+    $('checked').textContent = live?.at || window.CHECKED_AT;
+    $('liveAt').hidden = !live?.at;
+    $('liveAt').textContent = live?.at ? '最近一次核對直播畫面：' + live.at : '';
+  }
+  async function pull() {
+    try {
+      const r = await fetch('live.json?' + Math.floor(Date.now() / 6e4), { cache: 'no-store' });
+      if (!r.ok) return;
+      const next = await r.json();
+      if (!next.at || next.at === live?.at) return;
+      const old = live;
+      live = next;
+      try { build(); tick(true); } catch (e) { live = old; build(); tick(true); }
+    } catch { /* 抓不到就沿用目前的節目表 */ }
+  }
+  build();
 
   Sky.init().then(() => { setMotion(moving); tick(true); });
-  tick(true); centre(real());
+  tick(true); centre(real()); pull();
+  setInterval(() => { if (!document.hidden) pull(); }, 6e4);
   setInterval(() => { if (!document.hidden) tick(false); }, 250);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(true); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(true); pull(); } });
 })();
